@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="382" viewBox="0 0 880 382">
+<title>Offline demo output with default thresholds</title>
+<rect width="880" height="382" rx="18" fill="#0b1724"/>
+<g font-family="DejaVu Sans Mono,monospace" font-size="21" xml:space="preserve">
+<circle cx="36" cy="32" r="6" fill="#ff9668"/><circle cx="57" cy="32" r="6" fill="#ffd9ae"/><circle cx="78" cy="32" r="6" fill="#54e5c3"/>
+<text x="826" y="38" font-size="16" text-anchor="end" fill="#abc3cf">LOCAL SIMULATION</text>
+<path d="M0 62H880" stroke="#324654"/>
+<text x="42" y="105" fill="#54e5c3">$ ./xmrig-guard --demo</text>
+<text x="42" y="146" fill="#c8dce6">OFFLINE DEMO   /   Simulated CPU and miner</text>
+<text x="42" y="180" fill="#97afc1">Elapsed       CPU       Decision</text>
+<text x="42" y="214" fill="#eef6ff">    0s     65.0 °C    Running</text>
+<text x="42" y="248" fill="#ff9668">    5s     75.0 °C    PAUSE</text>
+<text x="42" y="282" fill="#eef6ff">   10s     70.0 °C    Paused</text>
+<text x="42" y="316" fill="#eef6ff">   15s     65.0 °C    Cooling for 30s</text>
+<text x="42" y="350" fill="#54e5c3">   45s     65.0 °C    RESUME</text>
+</g></svg>

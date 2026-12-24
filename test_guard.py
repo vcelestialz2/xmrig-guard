@@ -111,3 +111,41 @@ class ApiTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.miner.paused()
         self.conn.close.assert_called()
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, *args):
+        from io import StringIO
+        with patch("sys.argv", ["xmrig-guard", *args]), patch("sys.stdout", new=StringIO()) as out:
+            self.assertEqual(module["main"](), 0)
+            return out.getvalue()
+
+    @patch("http.client.HTTPConnection")
+    def test_demo(self, connection):
+        output = self.run_cli("--demo", "--high", "80", "--low", "60", "--cooldown", "4")
+        self.assertIn("80.0 °C    PAUSE", output)
+        self.assertIn("19s     60.0 °C    RESUME", output)
+        connection.assert_not_called()
+
+    @patch("http.client.HTTPConnection")
+    def test_offline_modes(self, connection):
+        with tempfile.TemporaryDirectory() as tmp:
+            sensor = Path(tmp) / "sensor"
+            sensor.write_text("78500")
+            self.assertIn("CPU max 78.5 °C", self.run_cli("--check", "--sensor", str(sensor)))
+            with patch("time.sleep", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                self.run_cli("--monitor", "--sensor", str(sensor))
+        connection.assert_not_called()
+
+    @patch.dict("os.environ", XMRIG_TOKEN="test")
+    @patch("http.client.HTTPConnection")
+    def test_status_read_only(self, connection):
+        response = connection.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"paused":true}'
+        with tempfile.TemporaryDirectory() as tmp:
+            sensor = Path(tmp) / "sensor"
+            sensor.write_text("80000")
+            self.assertIn("XMRig paused", self.run_cli("--status", "--sensor", str(sensor)))
+        connection.return_value.request.assert_called_once_with(
+            "GET", "/2/summary", headers={"Authorization": "Bearer test"})

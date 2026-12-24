@@ -1,14 +1,7 @@
-## xmrig-guard v0.1.0
+# xmrig-guard v0.2.0
 
-Primera versión para Linux con Python 3.9 o posterior. Incluye detección de sensores hwmon, pausa térmica, reanudación tras enfriamiento sostenido y servicio systemd opcional.
+Try the thermal controller with `./xmrig-guard --demo` before configuring XMRig. Use `--monitor` to watch live CPU temperatures and `--status` to verify read access. Interactive sessions now prompt for the token when XMRIG_TOKEN is unset.
 
-Descargá el archivo y SHA256SUMS en la misma carpeta. Ejecutá:
+This release includes illustrated English documentation, a systemd unit and an automated test suite with a local HTTP simulator.
 
-```sh
-sha256sum -c SHA256SUMS
-tar -xzf xmrig-guard-v0.1.0.tar.gz
-cd xmrig-guard-v0.1.0
-./xmrig-guard --check
-```
-
-Seguí el README para conectar la API local. Se comprobó la lectura de sensores reales y se probaron los comandos con respuestas HTTP simuladas. Falta validar el ciclo completo con un minero activo.
+Download the tarball and SHA256SUMS. Run `sha256sum -c SHA256SUMS` before extracting. See [installation](https://github.com/vcelestialz2/xmrig-guard/blob/v0.2.0/docs/INSTALL.md) and [testing](https://github.com/vcelestialz2/xmrig-guard/blob/v0.2.0/docs/TESTING.md).
