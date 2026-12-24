@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Local thermal watchdog for XMRig on Linux."""
+import argparse
+import http.client
+import json
+import logging
+import os
+from pathlib import Path
+import time
+
+VERSION = "0.1.0"
+DRIVERS = {"coretemp", "k10temp", "zenpower", "k8temp", "cpu_thermal", "cpu-thermal"}
+
+
+def discover(root=Path("/sys/class/hwmon")):
+    paths = []
+    for name in sorted(root.glob("hwmon*/name")):
+        if name.read_text().strip() in DRIVERS:
+            paths.extend(sorted(name.parent.glob("temp*_input")))
+    return paths
+
+
+def hottest(paths):
+    if not paths:
+        raise ValueError("no CPU sensor found, set --sensor")
+    values = []
+    for path in paths:
+        value = int(path.read_text()) / 1000
+        if not 0 < value <= 200:
+            raise ValueError(f"invalid reading from {path}")
+        values.append(value)
+    return max(values)
+
+
+class Miner:
+    def __init__(self, port, token):
+        self.port = port
+        self.token = token
+
+    def request(self, method=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        headers = {"Authorization": "Bearer " + self.token}
+        try:
+            if method:
+                headers["Content-Type"] = "application/json"
+                body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method})
+                conn.request("POST", "/json_rpc", body, headers)
+            else:
+                conn.request("GET", "/2/summary", headers=headers)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise ValueError(f"XMRig HTTP {response.status}")
+            data = json.loads(response.read(1048576))
+            if not isinstance(data, dict) or data.get("error") is not None:
+                raise ValueError("invalid or rejected XMRig request")
+            return data
+        finally:
+            conn.close()
+
+    def paused(self):
+        value = self.request().get("paused")
+        if not isinstance(value, bool):
+            raise ValueError("missing paused flag")
+        return value
+
+    def command(self, action):
+        reply = self.request(action)
+        if reply.get("result") != {"status": "OK"}:
+            raise ValueError(f"{action} not acknowledged")
+
+
+class Guard:
+    def __init__(self, miner, high, low, cooldown):
+        self.miner = miner
+        self.high = high
+        self.low = low
+        self.cooldown = cooldown
+        self.owned = False
+        self.cool_since = None
+
+    def step(self, temp, now):
+        if temp is None or temp > self.low:
+            self.cool_since = None
+        paused = self.miner.paused()
+        if not paused:
+            self.owned = False
+            self.cool_since = None
+            if temp is None or temp >= self.high:
+                self.miner.command("pause")
+                self.owned = True
+                logging.warning("Paused XMRig (CPU %s)", describe(temp))
+        elif self.owned and temp is not None and temp <= self.low:
+            if self.cool_since is None:
+                self.cool_since = now
+            if now - self.cool_since >= self.cooldown:
+                self.miner.command("resume")
+                self.owned = False
+                self.cool_since = None
+                logging.info("Resumed XMRig (CPU %s)", describe(temp))
+
+
+def describe(temp):
+    return "unavailable" if temp is None else f"{temp:.1f} °C"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=VERSION)
+    parser.add_argument("--sensor", type=Path, action="append", help="millidegree file, repeatable")
+    parser.add_argument("--check", action="store_true", help="read sensors once without API access")
+    parser.add_argument("--port", type=int, default=18088)
+    parser.add_argument("--high", type=float, default=75, help="pause at °C (default 75)")
+    parser.add_argument("--low", type=float, default=65, help="resume at °C (default 65)")
+    parser.add_argument("--interval", type=float, default=2, help="poll seconds (default 2)")
+    parser.add_argument("--cooldown", type=float, default=30, help="cool seconds (default 30)")
+    args = parser.parse_args()
+    if not (0 < args.low < args.high <= 200 and 1 <= args.port <= 65535
+            and 0.1 <= args.interval <= 3600 and 0 <= args.cooldown <= 86400):
+        parser.error("check thresholds, port, interval and cooldown")
+    logging.basicConfig(format="%(levelname)s %(message)s", level=logging.INFO)
+    paths = args.sensor
+    if args.check:
+        try:
+            paths = paths or discover()
+            print(f"CPU max {describe(hottest(paths))}", *paths, sep="\n")
+            return 0
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"Sensor error: {exc}\n")
+    token = os.getenv("XMRIG_TOKEN", "")
+    if not token or not token.isascii() or not token.isprintable():
+        parser.error("set XMRIG_TOKEN to a printable ASCII access token")
+    guard = Guard(Miner(args.port, token), args.high, args.low, args.cooldown)
+    last_errors = {}
+    while True:
+        errors = {}
+        try:
+            paths = paths or discover()
+            temp = hottest(paths)
+        except (OSError, ValueError) as exc:
+            errors["Sensor"] = str(exc)
+            temp = None
+        try:
+            guard.step(temp, time.monotonic())
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            guard.cool_since = None
+            errors["API"] = str(exc)
+        for key, message in errors.items():
+            if last_errors.get(key) != message:
+                logging.error("%s: %s", key, message)
+        for key in last_errors.keys() - errors.keys():
+            logging.info("%s recovered", key)
+        last_errors = errors
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        pass
